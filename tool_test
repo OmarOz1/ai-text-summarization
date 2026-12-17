@@ -1,0 +1,211 @@
+
+import os
+import json
+from pathlib import Path
+
+import pandas as pd
+from dotenv import load_dotenv
+from groq import Groq
+
+
+# ==========================================
+# 1. CONFIGURATION
+# ==========================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+load_dotenv(
+    BASE_DIR / ".env",
+    override=True
+)
+
+client = Groq(
+    api_key=os.environ["GROQ_API_KEY"]
+)
+
+MODEL = "openai/gpt-oss-120b"
+
+
+# ==========================================
+# 2. LOAD FINANCIAL DATA
+# ==========================================
+
+df = pd.read_csv(BASE_DIR / "transactions.csv")
+
+df["type"] = df["type"].str.strip().str.lower()
+df["amount"] = pd.to_numeric(
+    df["amount"],
+    errors="raise"
+)
+
+
+# ==========================================
+# 3. CREATE THE PYTHON TOOL
+# ==========================================
+
+def get_category_spending(category):
+
+    expenses = df[df["type"] == "expense"]
+
+    matching = expenses[
+        expenses["category"].str.lower()
+        == category.lower()
+    ]
+
+    total = matching["amount"].sum()
+
+    return {
+        "category": category,
+        "total_spending": float(total)
+    }
+
+
+# ==========================================
+# 4. DEFINE THE TOOL FOR GROQ
+# ==========================================
+
+tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_category_spending",
+            "description": (
+                "Calculate total expenses for "
+                "a specific spending category."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "category": {
+                        "type": "string",
+                        "description": (
+                            "Expense category, "
+                            "such as Food or Housing"
+                        )
+                    }
+                },
+                "required": ["category"]
+            }
+        }
+    }
+]
+
+
+# ==========================================
+# 5. ASK THE AI AGENT
+# ==========================================
+
+def ask_financial_agent(question):
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are Financial Agent. "
+                "Use the financial calculation tool "
+                "to answer spending questions. "
+                "Never invent financial amounts."
+            )
+        },
+        {
+            "role": "user",
+            "content": question
+        }
+    ]
+
+    response = client.chat.completions.create(
+        model=MODEL,
+        messages=messages,
+        tools=tools,
+        tool_choice="auto"
+    )
+
+    message = response.choices[0].message
+
+    # ======================================
+    # 6. EXECUTE THE REQUESTED TOOL
+    # ======================================
+
+    if message.tool_calls:
+
+        messages.append({
+            "role": "assistant",
+            "content": message.content,
+            "tool_calls": [
+                call.model_dump()
+                for call in message.tool_calls
+            ]
+        })
+
+        for tool_call in message.tool_calls:
+
+            function_name = tool_call.function.name
+
+            arguments = json.loads(
+                tool_call.function.arguments
+            )
+
+            if function_name == "get_category_spending":
+
+                result = get_category_spending(
+                    arguments["category"]
+                )
+
+                print("\nPython tool executed:")
+                print(function_name)
+                print("Result:", result)
+
+            else:
+                result = {
+                    "error": "Unknown tool"
+                }
+
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": json.dumps(result)
+            })
+
+        # Send Python results back to Groq
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages
+        )
+
+    return response.choices[0].message.content
+
+
+# ==========================================
+# 7. MAIN PROGRAM
+# ==========================================
+
+def main():
+
+    print("=" * 45)
+    print("      FINANCIAL AGENT - TOOL TEST")
+    print("=" * 45)
+
+    while True:
+
+        question = input(
+            "\nAsk a financial question: "
+        ).strip()
+
+        if question.lower() in ("exit", "quit"):
+            break
+
+        if not question:
+            continue
+
+        try:
+            answer = ask_financial_agent(question)
+
+            print("\nFINANCIAL AGENT:")
+            print(answer)
+
+        except Exception as error:
+            print("Error:", error)
+
+
+if __name__ == "__main__":
+    main()

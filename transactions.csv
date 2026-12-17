@@ -1,0 +1,10 @@
+date,description,category,type,amount
+2026-11-01,Salary,Income,income,25000
+2026-11-02,Apartment Rent,Housing,expense,5000
+2026-11-03,Supermarket,Food,expense,1800
+2026-11-05,Uber,Transport,expense,350
+2026-11-08,Restaurant,Food,expense,700
+2026-11-10,Clothes,Shopping,expense,1500
+2026-11-12,Internet,Bills,expense,500
+2026-11-15,Groceries,Food,expense,900
+2026-11-18,Taxi,Transport,expense,250
